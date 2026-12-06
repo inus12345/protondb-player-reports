@@ -69,3 +69,20 @@ test('native charged prefix prevents rebilling after local receipt loss',()=>{
 test('invalid native counts fail rather than creating negative or duplicate charges',()=>{
  for(const n of [-1,NaN,1.5])assert.throws(()=>unbilledCount(n,0,25));
 });
+test('streaming buffer parser handles escaped quotes, unicode, top-K tie breaks, and stage timings',async()=>{
+ const d=temp();
+ const u1={...source,timestamp:2000,responses:{...source.responses,notes:{verdict:'Unicode café 🚀 escaped "quote" and \\\\ slash in full compatibility report.'}}};
+ const u2={...source,timestamp:2000,responses:{...source.responses,notes:{verdict:'Second report at same second for tie-break stability check across runs.'}}};
+ const u3={...source,timestamp:1500,responses:{...source.responses,notes:{verdict:'Older report that should fall outside maxResults top-two heap.'}}};
+ const otherGame={...source,app:{steam:{appId:'999'},title:'Other'},timestamp:3000};
+ const f=fixture([u3,otherGame,u1,u2]);
+ const fetcher=async url=>url.includes('/contents/')?new Response(JSON.stringify([f.entry])):new Response(f.gz);
+ const res=await collect({filter:'game:123',maxResults:2},{directory:d,job:'topk',fetcher});
+ const expectedIds=[normalize(u1,snapshot).row.recordId,normalize(u2,snapshot).row.recordId].sort();
+ assert.deepEqual(res.rows.map(r=>r.recordId),expectedIds);
+ assert.equal(res.metrics.fetched,4);
+ assert.equal(res.metrics.eligibleTotal,3);
+ assert.equal(res.metrics.filteredOut,1);
+ assert.equal(res.metrics.excludedByLimit,1);
+ assert.ok(res.metrics.stageTimingsMs && typeof res.metrics.stageTimingsMs.scanAndSelectMs==='number');
+});
